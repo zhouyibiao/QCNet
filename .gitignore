@@ -111,3 +111,6 @@ venv.bak/
 # seed project
 lightning_logs/
 .DS_Store
+
+# other
+core_*.mudmp
