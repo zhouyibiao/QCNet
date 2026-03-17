@@ -120,7 +120,9 @@ class QCNetDecoder(nn.Module):
                                           num_freq_bands=num_freq_bands)
         self.y_emb = FourierEmbedding(input_dim=output_dim + output_head, hidden_dim=hidden_dim,
                                       num_freq_bands=num_freq_bands)
-        self.traj_emb = ManualGRU(input_size=hidden_dim, hidden_size=hidden_dim)
+        # GRU 算子在 torch_musa 2.7.1 版本才支持
+        self.traj_emb = nn.GRU(input_size=hidden_dim, hidden_size=hidden_dim)
+        #self.traj_emb = ManualGRU(input_size=hidden_dim, hidden_size=hidden_dim)
         self.traj_emb_h0 = nn.Parameter(torch.zeros(1, hidden_dim))
         self.t2m_propose_attn_layers = nn.ModuleList(
             [AttentionLayer(hidden_dim=hidden_dim, num_heads=num_heads, head_dim=head_dim, dropout=dropout,

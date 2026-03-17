@@ -13,7 +13,8 @@
 # limitations under the License.
 from argparse import ArgumentParser
 import time
-
+import torch
+torch.backends.mudnn.allow_tf32 = True
 import lightning.pytorch as pl
 from lightning.pytorch.callbacks import Callback
 from lightning.pytorch.callbacks import LearningRateMonitor
@@ -102,6 +103,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     model = QCNet(**vars(args))
+    model = model.to(memory_format=torch.channels_last)
     datamodule = {
         'argoverse_v2': ArgoverseV2DataModule,
     }[args.dataset](**vars(args))
