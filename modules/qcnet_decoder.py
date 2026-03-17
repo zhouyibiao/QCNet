@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import math
-from typing import Dict, List, Mapping, Optional
+from typing import Dict, List, Mapping, Optional, Tuple
 
 import torch
 import torch.nn as nn
@@ -30,6 +30,43 @@ from utils import angle_between_2d_vectors
 from utils import bipartite_dense_to_sparse
 from utils import weight_init
 from utils import wrap_angle
+
+
+class ManualGRU(nn.Module):
+
+    def __init__(self, input_size: int, hidden_size: int, *, bias: bool = True) -> None:
+        super(ManualGRU, self).__init__()
+        self.input_size = input_size
+        self.hidden_size = hidden_size
+        self.bias = bias
+        self.input_proj = nn.Linear(input_size, 3 * hidden_size, bias=bias)
+        self.hidden_proj = nn.Linear(hidden_size, 3 * hidden_size, bias=bias)
+
+    def forward(self, x: torch.Tensor, hx: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
+        # x: (seq_len, batch, input_size)
+        seq_len, batch_size, _ = x.shape
+        if hx is None:
+            h_t = x.new_zeros(batch_size, self.hidden_size)
+        else:
+            if hx.dim() == 3:
+                hx = hx.squeeze(0)
+            h_t = hx
+
+        outputs: List[torch.Tensor] = []
+        for t in range(seq_len):
+            x_t = x[t]
+            gi = self.input_proj(x_t)
+            gh = self.hidden_proj(h_t)
+            r_i, z_i, n_i = gi.chunk(3, dim=-1)
+            r_h, z_h, n_h = gh.chunk(3, dim=-1)
+            r_t = torch.sigmoid(r_i + r_h)
+            z_t = torch.sigmoid(z_i + z_h)
+            n_t = torch.tanh(n_i + r_t * n_h)
+            h_t = (1 - z_t) * n_t + z_t * h_t
+            outputs.append(h_t.unsqueeze(0))
+
+        output = torch.cat(outputs, dim=0)
+        return output, h_t.unsqueeze(0)
 
 
 class QCNetDecoder(nn.Module):
@@ -83,8 +120,9 @@ class QCNetDecoder(nn.Module):
                                           num_freq_bands=num_freq_bands)
         self.y_emb = FourierEmbedding(input_dim=output_dim + output_head, hidden_dim=hidden_dim,
                                       num_freq_bands=num_freq_bands)
-        self.traj_emb = nn.GRU(input_size=hidden_dim, hidden_size=hidden_dim, num_layers=1, bias=True,
-                               batch_first=False, dropout=0.0, bidirectional=False)
+        # GRU 算子在 torch_musa 2.7.1 版本才支持
+        self.traj_emb = nn.GRU(input_size=hidden_dim, hidden_size=hidden_dim)
+        #self.traj_emb = ManualGRU(input_size=hidden_dim, hidden_size=hidden_dim)
         self.traj_emb_h0 = nn.Parameter(torch.zeros(1, hidden_dim))
         self.t2m_propose_attn_layers = nn.ModuleList(
             [AttentionLayer(hidden_dim=hidden_dim, num_heads=num_heads, head_dim=head_dim, dropout=dropout,
